@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seismic Watch: Earthquake Early Warning</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#0b1020;--panel:#141b2e;--panel2:#1c2540;--line:#2a3558;--tx:#eef1fa;--mut:#93a0c0;--p:#5ec8e5;--s:#ff4d4d;--warn:#ffb454;--ok:#6fd89a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:Bahnschrift,"Segoe UI",system-ui,sans-serif;line-height:1.5;overflow-x:hidden}
+#app{max-width:1250px;margin:auto;padding:16px 20px 30px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
+h1{font-size:1.6rem;margin:0;font-weight:700}
+header p{margin:0;color:var(--mut);font-size:.92rem}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+select,button{font:inherit;color:var(--tx);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 13px}
+button{cursor:pointer}button:hover{border-color:var(--p)}
+button.test{background:var(--s);border-color:var(--s);font-weight:600}
+#lamp{display:flex;align-items:center;gap:8px;color:var(--mut);font-size:.85rem}
+#lamp i{width:22px;height:22px;border-radius:50%;background:#3a2a33;border:2px solid #55343f}
+body.alarm #lamp{color:#fff;font-weight:700}
+body.alarm #lamp i{background:var(--s);border-color:#fff;animation:glow .35s infinite alternate}
+@keyframes glow{from{box-shadow:0 0 6px 2px #ff4d4d}to{box-shadow:0 0 28px 12px #ff4d4d}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
+h2{font-size:1.15rem;margin:0 0 4px}
+.sub{color:var(--mut);font-size:.9rem;margin:0 0 12px}
+.row{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:12px}
+.row label{color:var(--mut);font-size:.85rem}
+input[type=range]{accent-color:var(--p);vertical-align:middle;width:140px}
+.big{display:flex;flex-wrap:wrap;gap:18px;align-items:baseline;margin-bottom:8px}
+.big b{font-size:3.4rem;line-height:1;font-weight:700}
+.big span{color:var(--mut);max-width:560px}
+canvas{width:100%;height:330px;display:block;border-radius:12px}
+.chips{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.chip{background:var(--panel2);border-radius:10px;padding:8px 14px;font-size:.9rem;color:var(--mut)}
+.chip b{color:var(--tx);font-size:1.15rem;margin-right:4px}
+.grid{display:grid;grid-template-columns:1.5fr 1fr;gap:16px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+#map{height:420px;border-radius:12px;background:#0a0e18}
+.legend{color:var(--mut);font-size:.82rem;margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 4px 0 10px;vertical-align:middle}
+.list{max-height:455px;overflow:auto}
+.q{display:grid;grid-template-columns:48px 1fr auto;gap:8px;padding:9px 6px;border-bottom:1px solid var(--line);cursor:pointer;align-items:center;font-size:.92rem}
+.q:hover,.q.sel{background:var(--panel2)}
+.q .m{font-weight:700;font-size:1.1rem}
+.q small{color:var(--mut)}
+.why{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.why div{background:var(--panel2);border-radius:12px;padding:14px;font-size:.9rem;color:var(--mut)}
+.why b{display:block;color:var(--tx);font-size:1rem;margin-bottom:4px}
+.note{color:var(--mut);font-size:.82rem;margin-top:10px}
+#banner{position:fixed;top:0;left:0;right:0;background:var(--s);color:#fff;text-align:center;padding:16px;font-weight:700;font-size:1.25rem;transform:translateY(-120%);transition:transform .25s;z-index:9999}
+#banner.show{transform:none}
+#flash{position:fixed;inset:0;pointer-events:none;z-index:9998;opacity:0;background:rgba(255,0,0,.10);box-shadow:inset 0 0 180px 50px rgba(255,30,30,.9)}
+body.alarm #flash{animation:flash .5s infinite alternate}
+@keyframes flash{from{opacity:.15}to{opacity:1}}
+body.alarm #app{animation:shake .14s infinite}
+@keyframes shake{0%{transform:translate(0,0) rotate(0)}25%{transform:translate(-7px,4px) rotate(-.35deg)}50%{transform:translate(6px,-6px) rotate(.35deg)}75%{transform:translate(-5px,-3px) rotate(-.2deg)}100%{transform:translate(0,0) rotate(0)}}
+@media(prefers-reduced-motion:reduce){body.alarm #app,body.alarm #flash,body.alarm #lamp i{animation:none}body.alarm #flash{opacity:.6}}
+</style>
+</head>
+<body>
+<div id="flash"></div>
+<div id="banner" role="alert"></div>
+<div id="app">
+<header>
+  <div><h1>Seismic Watch</h1><p>Live earthquakes and how many seconds of warning a city could get</p></div>
+  <div class="ctrl">
+    <div id="lamp"><i></i><span id="lampTxt">Siren off</span></div>
+    <span id="status" style="color:var(--mut);font-size:.85rem">Loading</span>
+    <select id="feed" aria-label="Data feed">
+      <option value="2.5_day">Past day, M2.5+</option>
+      <option value="all_day">Past day, all</option>
+      <option value="4.5_week">Past 7 days, M4.5+</option>
+      <option value="all_hour">Past hour, all</option>
+    </select>
+    <button id="sound">Sound: on</button>
+    <button id="test" class="test">Test alarm</button>
+  </div>
+</header>
+
+<section class="card">
+  <h2>Early warning simulator</h2>
+  <p class="sub">Pick any quake from the map or list. Watch the fast P-wave (blue) run ahead of the damaging S-wave (red).</p>
+  <div class="row">
+    <label>City <select id="city"></select></label>
+    <label>Alert delay <b id="av">4</b> s <input type="range" id="delay" min="0" max="10" step="0.5" value="4"></label>
+    <label>Try a distance <b id="dv">-</b> km <input type="range" id="dist" min="0" max="600" value="150"></label>
+    <button id="replay">Replay</button>
+  </div>
+  <div class="big"><b id="warn">-</b><span id="warnTxt"></span></div>
+  <canvas id="cv"></canvas>
+  <p class="note" id="selTxt"></p>
+</section>
+
+<section class="grid">
+  <div class="card">
+    <h2>Live earthquake map</h2>
+    <div class="chips">
+      <div class="chip"><b id="sCount">-</b>quakes</div>
+      <div class="chip"><b id="sMax">-</b>strongest</div>
+      <div class="chip"><b id="sBig">-</b>M5 or more</div>
+      <div class="chip"><b id="sNear">-</b><span id="sNearL">nearest</span></div>
+    </div>
+    <div id="map"></div>
+    <div class="legend">Size is magnitude. Depth:
+      <i style="background:#ff6b57"></i>under 30 km<i style="background:#ffb454"></i>30 to 70<i style="background:#5ec8e5"></i>70 to 300<i style="background:#8a8cff"></i>deeper</div>
+  </div>
+  <div class="card"><h2>Latest earthquakes</h2><p class="sub">Click one to simulate it</p><div class="list" id="list"></div></div>
+</section>
+
+<section class="card">
+  <h2>What a few seconds can do</h2>
+  <div class="why">
+    <div><b>🔥 Gas shut-off</b>Valves close automatically, so fewer fires start after shaking.</div>
+    <div><b>🛗 Lifts and trains</b>Lifts stop and open at the next floor. Trains slow down.</div>
+    <div><b>🏢 Smart buildings</b>Sensors switch on dampers and base isolation before strong shaking. In the picture, the base-isolated building sways far less.</div>
+    <div><b>📱 Phone alerts</b>People get seconds to drop, cover and hold on.</div>
+  </div>
+  <p class="note">Warning time = R / Vs - R / Vp - alert delay. R is the distance from where the quake starts. Vp is about 6.5 km/s and Vs about 3.7 km/s, so results are estimates. Very close to the epicenter there is almost no warning (the blind zone). Data: USGS. Educational model, not an official alert system.</p>
+</section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+var VP=6.5,VS=3.7;
+var CITIES={Jaipur:[26.9124,75.7873],Delhi:[28.6139,77.209],Mumbai:[19.076,72.8777],Kolkata:[22.5726,88.3639],Chennai:[13.0827,80.2707],Bengaluru:[12.9716,77.5946],Ahmedabad:[23.0225,72.5714],Bhuj:[23.242,69.6669],Guwahati:[26.1445,91.7362],Dehradun:[30.3165,78.0322]};
+var $=function(i){return document.getElementById(i)};
+var quakes=[],sel=null,mode='quake',seen={},first=true,soundOn=true,offline=false,map=null,layer=null,cityMk=null,ac=null,alarmT=0;
+var anim={R:1,tp:0,ts:1,alertT:0,use:0,T:5,start:0,done:true,alerted:false,silent:true,raf:0,dep:10};
+var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function hav(a,b,c,d){var r=Math.PI/180,x=Math.sin((c-a)*r/2),y=Math.sin((d-b)*r/2);var h=x*x+Math.cos(a*r)*Math.cos(c*r)*y*y;return 12742*Math.asin(Math.sqrt(h));}
+function dc(d){return d<30?'#ff6b57':d<70?'#ffb454':d<300?'#5ec8e5':'#8a8cff';}
+function ago(t){var m=Math.round((Date.now()-t)/60000);if(m<1)return 'just now';if(m<60)return m+' min ago';var h=Math.floor(m/60);return h<24?h+' h ago':Math.floor(h/24)+' d ago';}
+
+Object.keys(CITIES).forEach(function(c){var o=document.createElement('option');o.textContent=c;$('city').appendChild(o);});
+if(typeof L!=='undefined'){
+  map=L.map('map',{worldCopyJump:true,minZoom:1}).setView([25,80],3);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{attribution:'&copy; OpenStreetMap &copy; CARTO',maxZoom:8}).addTo(map);
+  layer=L.layerGroup().addTo(map);
+}else{$('map').innerHTML='<p style="padding:20px;color:#93a0c0">Map could not load. Check your internet and reload. The simulator above still works.</p>';}
+
+/* ---------- alarm ---------- */
+function unlock(){try{if(!ac)ac=new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();}catch(e){}}
+document.addEventListener('pointerdown',unlock);document.addEventListener('keydown',unlock);
+function siren(sec){if(!soundOn)return;unlock();if(!ac)return;try{
+  var o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime,i;o.type='square';
+  for(i=0;i<sec/.4;i++)o.frequency.setValueAtTime(i%2?700:1000,t+i*.4);
+  g.gain.setValueAtTime(.12,t);g.gain.setValueAtTime(.12,t+sec-.1);g.gain.linearRampToValueAtTime(0,t+sec);
+  o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+sec);}catch(e){}}
+function alarm(msg,sec){sec=sec||6;var b=$('banner');b.textContent=msg;b.classList.add('show');
+  document.body.classList.add('alarm');$('lampTxt').textContent='ALARM';siren(sec);
+  clearTimeout(alarmT);alarmT=setTimeout(function(){b.classList.remove('show');document.body.classList.remove('alarm');$('lampTxt').textContent='Siren off';},sec*1000);}
+
+/* ---------- data ---------- */
+function sample(){var n=Date.now();return [
+ {id:'s1',mag:6.1,place:'Nepal-Tibet border (sample)',time:n-72e5,lat:28.2,lon:85.5,depth:15},
+ {id:'s2',mag:5.4,place:'Hindu Kush, Afghanistan (sample)',time:n-18e6,lat:36.5,lon:70.9,depth:190},
+ {id:'s3',mag:4.8,place:'Andaman Islands (sample)',time:n-324e5,lat:11.9,lon:92.8,depth:40},
+ {id:'s4',mag:6.4,place:'Off Japan coast (sample)',time:n-396e5,lat:37.8,lon:142.1,depth:30},
+ {id:'s5',mag:5.0,place:'Central Chile (sample)',time:n-504e5,lat:-33.4,lon:-71.2,depth:80},
+ {id:'s6',mag:3.9,place:'Gujarat, India (sample)',time:n-72e6,lat:23.4,lon:70.3,depth:12}];}
+function load(){
+  fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/'+$('feed').value+'.geojson').then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(j){
+    quakes=j.features.filter(function(f){return f.properties.mag!=null}).map(function(f){var p=f.properties,c=f.geometry.coordinates;
+      return {id:f.id,mag:p.mag,place:p.place||'Unknown',time:p.time,lat:c[1],lon:c[0],depth:Math.max(0,c[2]||0)};}).sort(function(a,b){return b.time-a.time});offline=false;
+  }).catch(function(){quakes=sample();offline=true;}).then(function(){
+    $('status').textContent=offline?'Offline: sample data':'Live, updated '+new Date().toLocaleTimeString();
+    quakes.forEach(function(q){if(q.mag>=5&&!seen[q.id]&&!first&&!offline)alarm('M'+q.mag.toFixed(1)+' EARTHQUAKE: '+q.place,7);seen[q.id]=1;});
+    first=false;
+    if(sel){var f=quakes.filter(function(q){return q.id===sel.id})[0];if(f)sel=f;}
+    render();
+    if(!sel&&quakes.length){sel=quakes.reduce(function(a,b){return b.mag>a.mag?b:a});mode='quake';calc();replay(true);}
+  });
+}
+
+/* ---------- render ---------- */
+function render(){
+  var city=$('city').value,cc=CITIES[city];
+  $('sCount').textContent=quakes.length;
+  var mx=quakes.reduce(function(a,b){return !a||b.mag>a.mag?b:a},null);
+  $('sMax').textContent=mx?'M'+mx.mag.toFixed(1):'-';
+  $('sBig').textContent=quakes.filter(function(q){return q.mag>=5}).length;
+  var nd=1e9;quakes.forEach(function(q){var d=hav(cc[0],cc[1],q.lat,q.lon);if(d<nd)nd=d;});
+  $('sNear').textContent=quakes.length?Math.round(nd).toLocaleString()+' km':'-';$('sNearL').textContent='from '+city;
+  if(map){layer.clearLayers();
+    quakes.forEach(function(q){L.circleMarker([q.lat,q.lon],{radius:Math.max(3,q.mag*2.6),color:q===sel?'#fff':dc(q.depth),weight:q===sel?3:1,fillColor:dc(q.depth),fillOpacity:.5})
+      .bindTooltip('M'+q.mag.toFixed(1)+' '+q.place+'<br>Depth '+Math.round(q.depth)+' km, '+ago(q.time)).on('click',function(){pick(q,false)}).addTo(layer);});
+    if(cityMk)map.removeLayer(cityMk);
+    cityMk=L.circleMarker(cc,{radius:6,color:'#fff',weight:2,fillColor:'#6fd89a',fillOpacity:1}).bindTooltip(city,{permanent:true,direction:'right'}).addTo(map);}
+  var l=$('list');l.innerHTML='';
+  quakes.slice(0,40).forEach(function(q){var d=document.createElement('div');d.className='q'+(q===sel?' sel':'');
+    var m=document.createElement('span');m.className='m';m.style.color=dc(q.depth);m.textContent=q.mag.toFixed(1);
+    var p=document.createElement('span');p.textContent=q.place;
+    var t=document.createElement('small');t.textContent=ago(q.time);
+    d.appendChild(m);d.appendChild(p);d.appendChild(t);d.onclick=function(){pick(q,true)};l.appendChild(d);});
+}
+function pick(q,fly){sel=q;mode='quake';if(fly&&map)map.flyTo([q.lat,q.lon],4);render();calc();replay(false);window.scrollTo({top:0,behavior:'smooth'});}
+
+/* ---------- calculator ---------- */
+function calc(){
+  var cc=CITIES[$('city').value],d,dep,dl=+$('delay').value;
+  if(mode==='quake'&&sel){d=hav(cc[0],cc[1],sel.lat,sel.lon);dep=sel.depth;$('dist').value=Math.min(600,Math.round(d));
+    $('selTxt').textContent='Simulating M'+sel.mag.toFixed(1)+', '+sel.place+' (depth '+Math.round(dep)+' km, '+ago(sel.time)+').';}
+  else{d=+$('dist').value;dep=10;$('selTxt').textContent='Custom distance. Click a quake to use real data.';}
+  $('dv').textContent=Math.round(d).toLocaleString();$('av').textContent=dl;
+  var R=Math.sqrt(d*d+dep*dep),tp=R/VP,ts=R/VS,use=Math.max(0,ts-tp-dl);
+  anim.R=R;anim.tp=tp;anim.ts=ts;anim.alertT=tp+dl;anim.use=use;anim.T=ts+4.5;anim.dep=dep;
+  $('warn').textContent=use.toFixed(0)+' s';$('warn').style.color=use<=0?'var(--s)':use<10?'var(--warn)':'var(--ok)';
+  $('warnTxt').textContent=(use<=0?'No usable warning in '+$('city').value+': too close to the epicenter. ':use<10?'of warning in '+$('city').value+': enough to drop, cover and hold on. ':'of warning in '+$('city').value+': enough to stop trains and lifts and shut off gas. ')+'Distance '+Math.round(d).toLocaleString()+' km.';
+}
+function replay(silent){cancelAnimationFrame(anim.raf);anim.silent=!!silent;anim.alerted=false;anim.done=false;anim.start=performance.now();
+  if(reduce){anim.done=true;draw(anim.T);return;}
+  (function step(now){var f=(now-anim.start)/9000;if(f>=1){anim.done=true;draw(anim.T);return;}draw(f*anim.T);anim.raf=requestAnimationFrame(step);})(performance.now());}
+
+function draw(t){
+  if(!anim.alerted&&!anim.silent&&anim.use>0&&t>=anim.alertT){anim.alerted=true;alarm('EARTHQUAKE ALERT: strong shaking in '+Math.round(anim.use)+' s. Drop, cover, hold on!',6);}
+  var c=$('cv'),dpr=window.devicePixelRatio||1,W=c.clientWidth,H=330;
+  if(c.width!==Math.round(W*dpr)){c.width=Math.round(W*dpr);c.height=H*dpr;}
+  var x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);
+  var gy=165,hx=60,hy=gy+120,cx=W-130,g,R=anim.R||1,Rpx=Math.hypot(cx-hx,hy-gy);
+  g=x.createLinearGradient(0,0,0,gy);g.addColorStop(0,'#070b18');g.addColorStop(1,'#243459');x.fillStyle=g;x.fillRect(0,0,W,gy);
+  x.fillStyle='#fff';[[40,30],[130,60],[260,25],[380,70],[520,35],[640,55],[760,28],[900,62]].forEach(function(s){x.fillRect(s[0]%W,s[1],2,2)});
+  x.fillStyle='#2d2438';x.fillRect(0,gy,W,45);x.fillStyle='#251d30';x.fillRect(0,gy+45,W,55);x.fillStyle='#1b1524';x.fillRect(0,gy+100,W,H-gy-100);
+  x.fillStyle='#5b4a73';x.fillRect(0,gy,W,3);
+  /* waves */
+  x.save();x.beginPath();x.rect(0,gy,W,H-gy);x.clip();
+  var ps=Math.min(1.6,t*VP/R)*Rpx,ss=Math.min(1.6,t*VS/R)*Rpx;
+  if(ss>0){x.fillStyle='rgba(255,77,77,.10)';x.beginPath();x.arc(hx,hy,ss,0,7);x.fill();x.strokeStyle='#ff4d4d';x.lineWidth=4;x.beginPath();x.arc(hx,hy,ss,0,7);x.stroke();}
+  if(ps>0){x.strokeStyle='#5ec8e5';x.lineWidth=3;x.beginPath();x.arc(hx,hy,ps,0,7);x.stroke();}
+  x.restore();
+  /* focus */
+  var pulse=6+Math.abs(Math.sin(t*5))*4;x.fillStyle='#ffcf5a';x.beginPath();x.arc(hx,hy,pulse,0,7);x.fill();
+  x.fillStyle='#e8ecf7';x.font='12px sans-serif';x.textAlign='left';x.fillText('Quake starts here (depth '+Math.round(anim.dep)+' km)',hx+14,hy+4);
+  x.fillStyle='#ffcf5a';x.beginPath();x.moveTo(hx,gy-2);x.lineTo(hx-7,gy-14);x.lineTo(hx+7,gy-14);x.fill();x.fillStyle='#e8ecf7';x.textAlign='center';x.fillText('Epicenter',hx,gy-20);
+  /* city */
+  var sh=t>=anim.ts,dt=Math.max(0,t-anim.ts),amp=sh?Math.max(0,1-dt/4.5)*8:0;
+  var B=[{dx:-100,w:30,h:70},{dx:-62,w:34,h:108},{dx:-20,w:38,h:90,iso:1},{dx:26,w:30,h:124},{dx:64,w:36,h:62}];
+  B.forEach(function(b,i){var off=Math.sin(dt*38+i)*amp*(b.iso?.12:1),bx=cx+b.dx+off,by=gy-(b.iso?7:0);
+    x.fillStyle=b.iso?'#3b5b8c':'#4a587a';x.fillRect(bx,by-b.h,b.w,b.h);
+    for(var wy=by-b.h+8;wy<by-10;wy+=14)for(var wx=bx+5;wx<bx+b.w-6;wx+=10){x.fillStyle=sh&&!b.iso&&amp>3?'#ff7a7a':'#ffd77a';x.fillRect(wx,wy,5,7);}
+    if(b.iso){x.fillStyle='#8e9ab8';x.fillRect(cx+b.dx-2,gy-7,b.w+4,7);x.fillStyle='#5ec8e5';for(var k=0;k<4;k++)x.fillRect(cx+b.dx+2+k*10,gy-7,4,7);}
+  });
+  x.font='11px sans-serif';x.textAlign='center';x.fillStyle='#5ec8e5';x.fillText('Base-isolated',cx-20+19,gy-108);
+  x.fillStyle='#93a0c0';x.fillText('Ordinary',cx+26+15,gy-140);
+  x.fillStyle='#6fd89a';x.font='bold 13px sans-serif';x.fillText($('city').value,cx,gy+20);
+  /* status */
+  x.textAlign='left';x.font='bold 20px sans-serif';
+  if(sh){x.fillStyle='#ff4d4d';x.fillText('Strong shaking has reached '+$('city').value,14,30);}
+  else if(t>=anim.alertT&&anim.use>0){x.fillStyle=(Math.floor(t*4)%2)?'#ff4d4d':'#ffffff';x.fillText('ALERT! Strong shaking in '+Math.ceil(anim.ts-t)+' s',14,30);}
+  else{x.fillStyle='#93a0c0';x.fillText(t<=0.05?'Quake just happened':'Waves travelling underground',14,30);}
+  x.font='12px sans-serif';x.fillStyle='#5ec8e5';x.fillText('P-wave: fast, weak',14,50);x.fillStyle='#ff4d4d';x.fillText('S-wave: slow, damaging',14,66);
+  x.fillStyle='#93a0c0';x.textAlign='right';x.fillText('time '+Math.min(t,anim.T).toFixed(1)+' s',W-12,20);
+}
+
+/* ---------- events ---------- */
+$('feed').onchange=function(){sel=null;load();};
+$('city').onchange=function(){render();calc();replay(false);};
+$('delay').oninput=function(){calc();replay(true);};
+$('dist').oninput=function(){mode='custom';calc();replay(true);};
+$('replay').onclick=function(){calc();replay(false);};
+$('sound').onclick=function(){soundOn=!soundOn;this.textContent='Sound: '+(soundOn?'on':'off');};
+$('test').onclick=function(){alarm('TEST: M6.2 EARTHQUAKE ALERT. Drop, cover, hold on!',6);};
+window.addEventListener('resize',function(){draw(anim.done?anim.T:(performance.now()-anim.start)/9000*anim.T);});
+calc();draw(0);load();setInterval(load,60000);
+</script>
+</body>
+</html>
